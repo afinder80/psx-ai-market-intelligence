@@ -17,6 +17,8 @@ import json
 import os
 import sys
 import urllib.request
+import urllib.error
+import time
 from datetime import date
 from pathlib import Path
 
@@ -25,18 +27,38 @@ UNIVERSE_FILE = ROOT / "data" / "universe.json"
 DEFAULT_PSX_SYMBOLS_URL = "https://dps.psx.com.pk/symbols"
 
 
-def fetch_bytes(url: str, token: str | None) -> tuple[bytes, str]:
+def fetch_bytes(url: str, token: str | None, attempts: int = 4) -> tuple[bytes, str]:
+    """Fetch reference data with conservative retries for transient network failures."""
     headers = {
         "Accept": "application/json,text/csv,*/*",
         "User-Agent": "psx-ai-market-intelligence/1.0",
+        "Accept-Encoding": "identity",
+        "Connection": "close",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as response:
-        if response.status != 200:
-            raise RuntimeError(f"universe source returned HTTP {response.status}")
-        return response.read(), response.headers.get("Content-Type", "")
+
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"universe source returned HTTP {response.status}")
+                return response.read(), response.headers.get("Content-Type", "")
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ConnectionError, OSError) as exc:
+            last_error = exc
+            if attempt >= attempts:
+                break
+            wait_seconds = min(2 ** (attempt - 1), 8)
+            print(
+                f"Universe fetch attempt {attempt}/{attempts} failed: {exc}. "
+                f"Retrying in {wait_seconds}s...",
+                file=sys.stderr,
+            )
+            time.sleep(wait_seconds)
+
+    raise RuntimeError(f"unable to fetch PSX universe after {attempts} attempts: {last_error}")
 
 
 def as_bool(value) -> bool:
@@ -106,7 +128,18 @@ def main() -> int:
     url = os.getenv("PSX_UNIVERSE_URL", "").strip() or DEFAULT_PSX_SYMBOLS_URL
     token = os.getenv("PSX_UNIVERSE_TOKEN", "").strip() or None
 
-    data, content_type = fetch_bytes(url, token)
+    try:
+        data, content_type = fetch_bytes(url, token)
+    except Exception as exc:
+        if UNIVERSE_FILE.exists():
+            print(
+                "WARNING: PSX universe source is temporarily unavailable. "
+                f"Keeping the last known-good universe file unchanged. Details: {exc}",
+                file=sys.stderr,
+            )
+            return 0
+        raise
+
     rows, metadata = parse_source(data, content_type)
 
     by_symbol = {}
