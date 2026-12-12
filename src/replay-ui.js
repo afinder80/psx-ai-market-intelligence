@@ -15,7 +15,7 @@ function render(){
  $('start').disabled=!locked||busy;$('step').disabled=!ready||s.stopped||!!s.halt||ended;$('auto').disabled=$('step').disabled||timer!==null;$('pause').disabled=timer===null;$('stop').disabled=!ready||s.stopped||!!s.halt||ended;$('resume').disabled=!ready||!s.stopped||!!s.halt||ended;
  if(!s)return;$('output').hidden=false;
  const last=s.reports.at(-1),d=s.decisions.at(-1);
- if(s.stopped||s.halt||ended)pause();
+ if(s.stopped||s.halt||ended){pause();$('pause').disabled=true;$('auto').disabled=true;}
  $('provenance').textContent=p.mode+' | '+p.settings.symbol+' | '+(s.cursor-p.warmup)+' / '+(p.dates.length-p.warmup)+' bars processed | '+(timer!==null?'Scheduled replay active':'Timer paused');
  const metrics=[['Equity PKR',fmt(last?.equity??s.initialCash)],['Cash PKR',fmt(s.cash)],['Total P&L',fmt(last?.totalPnL??0)],['Drawdown',((last?.drawdownPct??0).toFixed(2))+'%'],['Position',s.position?.qty??0],['State',s.halt?'RISK HALT':s.stopped?'STOPPED':ended?'COMPLETE':'READY']];
  $('metrics').innerHTML=metrics.map(([k,v])=>'<div class="metric"><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join('');
@@ -30,11 +30,11 @@ function download(name,text,type){const u=URL.createObjectURL(new Blob([text],{t
 $('demo').onclick=()=>{fileId++;draft=demoReplay();$('symbol').value='DEMO-A';$('file').value='';status('Synthetic package selected; start a new run to apply.');};
 $('file').onchange=async()=>{const id=++fileId,f=$('file').files[0];if(!f)return;try{if(f.size>4_000_000)throw Error('Package exceeds 4 MB');const x=JSON.parse(await f.text());if(id!==fileId)return;draft=x;$('symbol').value=x.instruments?.[0]?.symbol??'';status('Private package selected; validation occurs at start.');}catch(e){if(id===fileId)$('error').textContent=e.message;}};
 $('template').onclick=()=>download('samawat-SYNTHETIC-replay.json',JSON.stringify(demoReplay(),null,2),'application/json');
-$('start').onclick=()=>{if(!locked||busy)return;if(record&&!confirm('Replace the existing local replay and journal? Export first if needed.'))return;pause();try{const c=options(),plan=prepare(draft,c),next={version:VERSION,input:draft,options:c,state:initial(plan)};save(next);p=plan;integrity=true;$('error').textContent='';status('New replay saved.');render();}catch(e){failure(e);}};
+$('start').onclick=()=>{if(!locked||busy)return;if((record||!integrity)&&!confirm('Replace the existing local replay and journal? Export first if needed.'))return;pause();try{const c=options(),plan=prepare(draft,c),next={version:VERSION,input:draft,options:c,state:initial(plan)};save(next);p=plan;integrity=true;$('error').textContent='';status('New replay saved.');render();}catch(e){failure(e);}};
 $('step').onclick=()=>mutate('step');
 $('auto').onclick=()=>{if($('auto').disabled)return;timer=setInterval(()=>mutate('step'),Number($('interval').value));status('Scheduled historical replay running while this page is open.');render();};
 $('pause').onclick=()=>{pause();status('Timer paused.');render();};
-$('stop').onclick=()=>{pause();mutate('stop');status('Emergency stop requested; no automatic liquidation.');};
+$('stop').onclick=()=>{pause();mutate('stop');if(integrity&&record?.state.stopped)status('Emergency stop saved; no automatic liquidation.');};
 $('resume').onclick=()=>mutate('resume');
 $('audit').onclick=()=>{if(!record)return;const r=reconcile(p,record.state);if(!r.ok){failure(Error(r.reason));return;}download('samawat-replay-audit.json',JSON.stringify({...record,reconciliation:r},null,2),'application/json');};
 $('daily').onclick=()=>{if(!record)return;const r=reconcile(p,record.state);if(!r.ok){failure(Error(r.reason));return;}const keys=['date','equity','cash','dailyPnL','totalPnL','drawdownPct','positionQty','filled','rejected','halt'];const monetary=new Set(['equity','cash','dailyPnL','totalPnL']);const lines=[keys.join(','),...record.state.reports.map(r=>keys.map(k=>monetary.has(k)?(r[k]/100).toFixed(2):r[k]??'').join(','))];download('samawat-replay-daily.csv',lines.join('\n'),'text/csv');};

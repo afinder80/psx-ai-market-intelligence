@@ -49,8 +49,8 @@ export function transition(p,previous,action){
   ok(previous.version===VERSION,'State version mismatch');
   const s=copy(previous),c=p.settings;
   ok(['step','stop','resume'].includes(action),'Invalid action');
-  if(action==='stop'){if(s.stopped)return previous;s.stopped=true;if(s.pending?.side==='BUY')s.pending=null;s.actions.push(action);return s;}
-  if(action==='resume'){ok(!s.halt,'Risk halt cannot resume; create a new replay');if(!s.stopped)return previous;s.stopped=false;s.actions.push(action);return s;}
+  if(action==='stop'){if(s.stopped||s.halt||s.cursor>=p.dates.length)return previous;s.stopped=true;if(s.pending?.side==='BUY')s.pending=null;s.actions.push(action);return s;}
+  if(action==='resume'){ok(!s.halt,'Risk halt cannot resume; create a new replay');if(!s.stopped||s.cursor>=p.dates.length)return previous;s.stopped=false;s.actions.push(action);return s;}
   if(s.stopped||s.halt||s.cursor>=p.dates.length)return previous;
   const i=s.cursor,b=p.target.bars[i],prior=p.target.bars[i-1],priorEquity=s.reports.at(-1)?.equity??s.initialCash;
   const feeRate=c.feeBps/10000,slip=c.slipBps/10000;
