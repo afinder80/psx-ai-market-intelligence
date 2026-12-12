@@ -22,3 +22,7 @@ jobs:
       - run: node --experimental-default-type=module --test tests/*.test.mjs
       - run: for file in src/*.js; do node --experimental-default-type=module --check "$file"; done
       - run: python -m json.tool data/market.json > /dev/null && python -m json.tool data/universe.json > /dev/null
+      - name: Install pinned browser test dependency
+        run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-smoke.mjs

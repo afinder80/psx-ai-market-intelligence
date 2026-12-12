@@ -1,3 +1,4 @@
+import {applyDefaults} from './workspace-config.js';
 import {backtest,parseCSV,syntheticBars,defaults} from './quant-engine.js';
 const $=id=>document.getElementById(id);
 let raw=syntheticBars(),csvText=null,source='Synthetic fixture',result=null;
@@ -35,4 +36,5 @@ $('file').addEventListener('change',async()=>{const file=$('file').files[0];if(!
 $('run').addEventListener('click',run);
 $('config').addEventListener('change',invalidate);$('symbol').addEventListener('input',invalidate);
 $('export').addEventListener('click',()=>{if(!result)return;const cols=['signalTime','entryTime','exitTime','quantity','entryPrice','exitPrice','gross','fees','slippage','net','reason'];const rows=[['dataset','segment',...cols],...['training','holdout'].flatMap(s=>result[s].trades.map(t=>[source,s,...cols.map(k=>t[k])]))];const safe=v=>{let s=String(v??'');if(typeof v==='string'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};const blob=new Blob([rows.map(r=>r.map(safe).join(',')).join('\n')],{type:'text/csv'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='samawat-research-journal.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+applyDefaults('research',document,localStorage);
 run();

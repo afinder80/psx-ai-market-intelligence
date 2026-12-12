@@ -1,3 +1,4 @@
+import {applyDefaults} from './workspace-config.js';
 import {prepare,initial,transition,reconcile,demoReplay,VERSION} from './replay-engine.js';
 const $=id=>document.getElementById(id),KEY='samawat-replay-v5',LOCK='samawat-replay-v5-write';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -39,5 +40,6 @@ $('resume').onclick=()=>mutate('resume');
 $('audit').onclick=()=>{if(!record)return;const r=reconcile(p,record.state);if(!r.ok){failure(Error(r.reason));return;}download('samawat-replay-audit.json',JSON.stringify({...record,reconciliation:r},null,2),'application/json');};
 $('daily').onclick=()=>{if(!record)return;const r=reconcile(p,record.state);if(!r.ok){failure(Error(r.reason));return;}const keys=['date','equity','cash','dailyPnL','totalPnL','drawdownPct','positionQty','filled','rejected','halt'];const monetary=new Set(['equity','cash','dailyPnL','totalPnL']);const lines=[keys.join(','),...record.state.reports.map(r=>keys.map(k=>monetary.has(k)?(r[k]/100).toFixed(2):r[k]??'').join(','))];download('samawat-replay-daily.csv',lines.join('\n'),'text/csv');};
 window.addEventListener('pagehide',pause);
+applyDefaults('replay',document,localStorage);
 if(navigator.locks){navigator.locks.request(LOCK,{ifAvailable:true},async lock=>{if(!lock){status('Another tab owns the replay. Close it and reload.');return;}locked=true;try{restore();status(record?'Restored local journal; timer paused.':'Ready to start a local replay.');}catch(e){failure(e);}render();await new Promise(()=>{});}).catch(failure);}
 else{status('Web Locks unavailable: use a supported browser on localhost. Writes disabled.');render();}

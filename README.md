@@ -86,3 +86,6 @@ Open `replay.html` for persistent local simulation using Phase 2 indicators and 
 
 ## Phase 6 — Risk Management Centre
 Open `risk.html` for historical portfolio VaR/ES, volatility, correlations, concentration, liquidity, stress tests, configurable limits and optional reconciled Phase 5 model audit. Private imports and risk export; no execution integration. See [methodology and limitations](docs/phase6-risk.md).
+
+## Phase 7 — unified executive workspace
+Double-click `Start-Samawat.cmd` after extracting the development ZIP (Python 3.10+), or run `python scripts/launch_workspace.py`. Open `workspace.html` at 127.0.0.1:8000. Shared research settings, consolidated portfolio/replay diagnostics, published data health, all six labs and [release readiness checklist](docs/phase7-readiness.md). No production merge, live execution or automatic account sync.

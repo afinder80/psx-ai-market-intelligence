@@ -1,3 +1,4 @@
+import {applyDefaults} from './workspace-config.js';
 import {analyzeRisk,analyzeModel,demoRisk,defaultLimits} from './risk-engine.js';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=n=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:2});
@@ -38,4 +39,5 @@ $('clearModel').onclick=()=>{modelId++;modelRecord=null;$('modelFile').value='';
 $('limits').onchange=invalidate;$('run').onclick=run;$('breachOnly').onchange=register;
 $('template').onclick=()=>download('samawat-SYNTHETIC-risk.json',demoRisk());
 $('export').onclick=()=>{if(result){const reg=register();download('samawat-risk-report.json',{portfolio:result,model,consolidatedLimits:reg.rows,status:reg.status,modelProblem});}};
+applyDefaults('risk',document,localStorage);
 run();
