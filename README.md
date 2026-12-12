@@ -80,3 +80,6 @@ Open `intelligence.html` from the local dashboard. Private JSON import, syntheti
 
 ## Phase 4 — Broker Lab
 Open `broker.html` for isolated mock execution, ledger reconciliation and read-only IBKR snapshot import. Local official-SDK adapter exports account balances, positions and daily OHLCV for paper login only. See [setup and limitations](docs/phase4-ibkr.md). No actual IBKR orders, no live-money execution or broker login in CI.
+
+## Phase 5 — Automated historical replay
+Open `replay.html` for persistent local simulation using Phase 2 indicators and Phase 3 point-in-time intelligence. Manual or timed historical replay, daily reports, audit export, risk halts and emergency stop. See [Phase 5 methodology](docs/phase5-replay.md). No continuous live monitoring, background scheduler or IBKR order transmission.
