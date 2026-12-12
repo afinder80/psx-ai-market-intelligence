@@ -77,3 +77,6 @@ Open `research.html` via a local HTTP server on the development branch. Includes
 
 ## Phase 3 — Intelligence & Sentiment Lab
 Open `intelligence.html` from the local dashboard. Private JSON import, synthetic demo, transparent research ranking, volume and peer-sector momentum, external AI/human news annotations, rumor flags and provenance export. See [methodology and limitations](docs/phase3-intelligence.md). No automated news collection or LLM calls, and no trading integration.
+
+## Phase 4 — Broker Lab
+Open `broker.html` for isolated mock execution, ledger reconciliation and read-only IBKR snapshot import. Local official-SDK adapter exports account balances, positions and daily OHLCV for paper login only. See [setup and limitations](docs/phase4-ibkr.md). No actual IBKR orders, no live-money execution or broker login in CI.
