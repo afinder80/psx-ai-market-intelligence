@@ -83,3 +83,6 @@ Open `broker.html` for isolated mock execution, ledger reconciliation and read-o
 
 ## Phase 5 — Automated historical replay
 Open `replay.html` for persistent local simulation using Phase 2 indicators and Phase 3 point-in-time intelligence. Manual or timed historical replay, daily reports, audit export, risk halts and emergency stop. See [Phase 5 methodology](docs/phase5-replay.md). Optional local Node runner can be invoked by a user-configured OS scheduler for historical replay. No continuous live monitoring, installed scheduler or IBKR order transmission.
+
+## Phase 6 — Risk Management Centre
+Open `risk.html` for historical portfolio VaR/ES, volatility, correlations, concentration, liquidity, stress tests, configurable limits and optional reconciled Phase 5 model audit. Private imports and risk export; no execution integration. See [methodology and limitations](docs/phase6-risk.md).
