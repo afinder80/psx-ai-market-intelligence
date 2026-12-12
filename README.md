@@ -74,3 +74,6 @@ See [audit and rollout gates](docs/phase1-audit.md). The development branch does
 
 ## Phase 2 — Strategy & Backtesting Lab
 Open `research.html` via a local HTTP server on the development branch. Includes a deterministic synthetic demo and private single-instrument historical CSV import, configurable EMA and filtered strategies, chronological holdout, trade journal and risk/cost controls. See [methodology and local setup](docs/phase2-research.md). No market feed, live execution or claimed investment performance.
+
+## Phase 3 — Intelligence & Sentiment Lab
+Open `intelligence.html` from the local dashboard. Private JSON import, synthetic demo, transparent research ranking, volume and peer-sector momentum, external AI/human news annotations, rumor flags and provenance export. See [methodology and limitations](docs/phase3-intelligence.md). No automated news collection or LLM calls, and no trading integration.

@@ -1,0 +1,27 @@
+import {analyze,demoPackage} from './intelligence-engine.js';
+const $=id=>document.getElementById(id),fmt=v=>v==null?'—':v.toLocaleString('en-US',{maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let result=null,loadId=0;
+function download(name,obj){const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+function reset(){result=null;$('results').hidden=true;$('details').hidden=true;$('export').disabled=true;$('error').textContent='';}
+function render(){
+  if(!result)return;
+  const rows=result.rows.filter(r=>(!$('small').checked||r.smallTicket)&&(!$('sector').value||r.sector===$('sector').value));
+  const metrics=[['Instruments',rows.length],['Scored',rows.filter(r=>r.eligible).length],['Unusual volume',rows.filter(r=>r.ratio!==null&&r.ratio>=2).length],['Rumor flags',rows.filter(r=>r.news.rumors>0).length]];
+  $('summary').innerHTML=metrics.map(([k,v])=>'<div class="metric"><small>'+esc(k)+'</small><strong>'+fmt(v)+'</strong></div>').join('');
+  $('ranking').innerHTML=rows.map(r=>'<tr>'+[r.symbol,r.sector,fmt(r.price),fmt(r.ret5),r.ratio==null?'—':fmt(r.ratio)+'×',fmt(r.peerReturn),fmt(r.news.value),fmt(r.coverage),fmt(r.score),r.flags.join('; ')||'None'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="10">No matching instruments.</td></tr>';
+  const prev=$('instrument').value;$('instrument').innerHTML=rows.map(r=>'<option value="'+esc(r.symbol)+'">'+esc(r.symbol)+'</option>').join('');if(rows.some(r=>r.symbol===prev))$('instrument').value=prev;detail();
+}
+function detail(){
+  const r=result?.rows.find(r=>r.symbol===$('instrument').value);if(!r){$('detail').textContent='No matching instrument.';$('evidence').textContent='';return;}
+  const sourceLink='<a href="'+esc(r.sourceUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(r.source)+'</a>';
+  $('detail').innerHTML='<p><b>'+esc(r.symbol)+'</b> | score '+fmt(r.score)+' /100 | coverage '+fmt(r.coverage)+'% | market source '+sourceLink+' | last bar '+esc(r.barDate)+' | available '+esc(r.availableAt)+'</p><p>EMA9 / EMA21: '+fmt(r.emaFast)+' / '+fmt(r.emaSlow)+' · RSI: '+fmt(r.rsi)+' · MACD / signal: '+fmt(r.macd)+' / '+fmt(r.macdSignal)+' · last-day change: '+fmt(r.change)+'% · observed range: '+fmt(r.observedLow)+' – '+fmt(r.observedHigh)+' (not lifetime)</p>'+r.contributions.map(f=>{const p=f.value??0;return '<div class="factor"><span>'+esc(f.name)+' ('+f.weight+'%)</span><div class="track"><span class="bar '+(p<0?'neg':'')+'" style="left:'+(p<0?50+p*50:50)+'%;width:'+Math.abs(p)*50+'%"></span></div><b>'+ (f.points===null?'Missing':(f.points>=0?'+':'')+fmt(f.points))+'</b></div>';}).join('')+'<p>Comparable sector peers: '+esc(r.peers.join(', ')||'None')+' | 5-session peer return: '+fmt(r.peerReturn)+'%</p><p>'+esc(r.flags.join(' · ')||'No heuristic flags')+'</p>';
+  $('evidence').innerHTML='<p>'+r.news.scored+' scored records · '+r.news.rumors+' rumor records · '+r.news.duplicates+' duplicates excluded · '+r.news.excluded+' outside cutoff/window</p>'+r.news.evidence.map(e=>'<article class="source"><h4><a target="_blank" rel="noopener noreferrer" href="'+esc(e.url)+'">'+esc(e.title)+'</a></h4><p>'+esc(e.source)+' · '+esc(e.category)+' · tone '+fmt(e.tone)+(e.category==='rumor'?' (not scored)':'')+'</p><p>Published '+esc(e.publishedAt)+' · available '+esc(e.availableAt)+' · '+esc(e.method)+(e.assessmentModel?' / '+esc(e.assessmentModel):'')+'</p><p>'+esc(e.rationale)+'</p></article>').join('');
+}
+function show(pkg,synthetic){reset();try{result=analyze(pkg,{synthetic});$('notice').textContent=result.mode+' — research only; no live signal, independent source verification or trade execution.';$('meta').textContent='Analysis cutoff '+result.asOf+' · score version '+result.version;$('sector').innerHTML='<option value="">All sectors</option>'+[...new Set(result.rows.map(r=>r.sector))].sort().map(s=>'<option>'+esc(s)+'</option>').join('');$('results').hidden=false;$('details').hidden=false;$('export').disabled=false;render();}catch(e){$('notice').textContent='Analysis withheld: invalid package.';$('error').textContent=e.message;}}
+$('demo').addEventListener('click',()=>{loadId++;$('package').value='';show(demoPackage(),true);});
+$('package').addEventListener('change',async()=>{const id=++loadId,file=$('package').files[0];if(!file)return;reset();$('notice').textContent='Reading private file…';try{if(file.size>20_000_000)throw Error('JSON exceeds 20 MB');const pkg=JSON.parse(await file.text());if(id!==loadId)return;show(pkg,false);}catch(e){if(id!==loadId)return;$('notice').textContent='Analysis withheld: file could not be read.';$('error').textContent=e.message;}});
+$('small').addEventListener('change',render);$('sector').addEventListener('change',render);$('instrument').addEventListener('change',detail);
+$('template').addEventListener('click',()=>download('samawat-SYNTHETIC-template.json',demoPackage()));$('export').addEventListener('click',()=>{if(result)download('samawat-intelligence-report.json',result);});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('prompt').value);$('copyStatus').textContent='Copied';}catch{$('prompt').select();$('copyStatus').textContent='Select and copy manually';}});
+show(demoPackage(),true);
