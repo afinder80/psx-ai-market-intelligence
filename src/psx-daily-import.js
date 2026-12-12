@@ -1,6 +1,6 @@
 import {stamp,dedupe,numberOrNull} from './data-quality.js';
 const LOCAL_KEY='psxPrivateSnapshotV1';
-const num=v=>{if(v==null||v==='')return null;const x=Number(String(v).replace(/[%,$\s]/g,'').replace(/,/g,''));return Number.isFinite(x)?x:null;};
+const num=v=>{if(v==null||String(v).trim()==='')return null;const s=String(v).replace(/[%,$\s]/g,'').replace(/,/g,'');return numberOrNull(s);};
 const norm=s=>String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
 const compact=s=>norm(s).replace(/[^A-Z0-9%]/g,'');
 
@@ -31,7 +31,7 @@ function parsePsxDaily(text,fileName){
 
 function parseJson(text,fileName){const obj=JSON.parse(text);if(Array.isArray(obj))return {meta:{asOf:inferAsOf(fileName),source:`Private JSON: ${fileName}`},stocks:obj};if(!obj||typeof obj!=='object')throw new Error('JSON must be an object or array');return obj;}
 function dateOf(s){const m=String(s||'').match(/(20\d{2}-\d{2}-\d{2})/);return m?.[1]||null;}
-function mergeWithExisting(snapshot,fileName){let existing=null;try{const raw=localStorage.getItem(LOCAL_KEY);existing=raw?JSON.parse(raw):null;}catch{}const prior=existing?.snapshot||{};if(stamp(prior.meta?.asOf)!==null&&stamp(snapshot.meta?.asOf)<stamp(prior.meta.asOf))throw new Error('File is older than the active private snapshot');const sameDate=dateOf(prior.meta?.asOf)===dateOf(snapshot.meta?.asOf);const merged={...prior,...snapshot,meta:{...(prior.meta||{}),...(snapshot.meta||{})},market:snapshot.market??(sameDate?prior.market:undefined),stocks:Array.isArray(snapshot.stocks)&&snapshot.stocks.length?snapshot.stocks:(prior.stocks||[])};return {name:fileName,importedAt:new Date().toISOString(),snapshot:merged};}
+function mergeWithExisting(snapshot,fileName){let existing=null;try{const raw=localStorage.getItem(LOCAL_KEY);existing=raw?JSON.parse(raw):null;}catch{}const prior=existing?.snapshot||{};if(stamp(prior.meta?.asOf)!==null&&stamp(snapshot.meta?.asOf)<stamp(prior.meta.asOf))throw new Error('File is older than the active private snapshot');const sameDate=stamp(prior.meta?.asOf)!==null&&stamp(prior.meta?.asOf)===stamp(snapshot.meta?.asOf);const merged={...prior,...snapshot,meta:{...(prior.meta||{}),...(snapshot.meta||{})},market:snapshot.market??(sameDate?prior.market:undefined),stocks:Array.isArray(snapshot.stocks)&&snapshot.stocks.length?snapshot.stocks:(prior.stocks||[])};return {name:fileName,importedAt:new Date().toISOString(),snapshot:merged};}
 
 function findEocd(view){for(let i=view.byteLength-22;i>=Math.max(0,view.byteLength-65557);i--){if(view.getUint32(i,true)===0x06054b50)return i;}throw new Error('ZIP end record not found');}
 async function unzipFirstFile(file){

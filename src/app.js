@@ -58,6 +58,9 @@ function applyPrivateSnapshot(base,stored){
   const publicAsOf=base.meta?.lastSuccessfulRefresh;
   if(stamp(privateAsOf)===null || !freshness(privateAsOf) || (stamp(publicAsOf)!==null && stamp(privateAsOf)<stamp(publicAsOf)))return base;
   const by=new Map(dedupe(out.stocks||[]).map(s=>[s.symbol,s]));
+  // A private file may contain only some symbols; do not label unrelated public prices as private.
+  const privateSymbols=new Set(dedupe(snap.stocks||[]).map(s=>s.symbol));
+  for(const [symbol,row] of by)if(!privateSymbols.has(symbol))by.set(symbol,blankQuote(row));
   for(const incoming of dedupe(Array.isArray(snap.stocks)?snap.stocks:[])){
     const symbol=String(incoming.symbol||'').trim().toUpperCase();if(!symbol)continue;
     const prior=by.get(symbol)||{symbol};
@@ -97,14 +100,22 @@ async function load({manual=false}={}){
     hydrate();render();
     const checked=new Date().toLocaleTimeString();
     $('dataset').textContent=`${db.meta.stockDataFresh?'Recent timestamped snapshot (not a live stream)':'STALE / NO CURRENT QUOTES — trading signals disabled'} · source: ${db.meta.privateLocalSnapshot?'Private browser':db.meta.dataProvider||'Published snapshot'} · as of ${db.meta.lastSuccessfulRefresh||'unknown'} · checked ${checked}`;
-  }catch(err){console.error(err);$('dataset').textContent=`Refresh failed: ${err.message}`;}finally{b.disabled=false;b.textContent='Reload Published Data';}
+  }catch(err){
+    console.error(err);
+    // A failed reload must not leave actionable-looking prices from an earlier render.
+    if(db){db={...db,market:{},stocks:db.stocks.map(blankQuote),meta:{...db.meta,stockDataFresh:false,indexDataFresh:false}};hydrate();render();}
+    $('dataset').textContent=`Reload failed — prices and signals disabled: ${err.message}`;
+  }finally{b.disabled=false;b.textContent='Reload Published Data';}
 }
 
 function hydrate(){
   const m=db.market||{};const universeCount=Number(universeMeta.universeSize)||db.referenceUniverseSize||db.stocks.filter(s=>s.referenceUniverse).length;
   $('cards').innerHTML=[['KSE-100',m.kse100,m.kse100Change],['All Share',m.allShare,m.allShareChange],['OGTI',m.ogti,m.ogtiChange],['Universe',universeCount,null]].map(x=>`<div class=card><small>${x[0]}</small><div class=value>${f(x[1])}</div>${x[2]!=null?`<div class=${x[2]>=0?'pos':'neg'}>${pct(x[2])}</div>`:''}</div>`).join('');
+  const priorSector=$('sector').value,priorState=$('state').value;
   $('sector').innerHTML='<option value="">All sectors</option>'+[...new Set(db.stocks.map(s=>s.sector||'Unclassified'))].sort().map(x=>`<option>${esc(x)}</option>`).join('');
   $('state').innerHTML='<option value="">All states</option>'+[...new Set(db.stocks.map(s=>s.state||'UNSCORED'))].sort().map(x=>`<option>${esc(x)}</option>`).join('');
+  if([...$('sector').options].some(o=>o.value===priorSector))$('sector').value=priorSector;
+  if([...$('state').options].some(o=>o.value===priorState))$('state').value=priorState;
   const universeStatus=universeMeta.complete===true?'Source marked complete':'Incomplete';const mode=db.meta.privateLocalSnapshot?'Private browser snapshot':db.meta.authorizedFeedConnected?'Authorized published snapshot':'Public reference / snapshot';
   const priced=db.stocks.filter(s=>s.price!=null).length;const extras=db.snapshotOnlySymbols||[];const ready30=historyInfo.count>=30?'Ready':`${historyInfo.count}/30 sessions collected`;
   $('statusgrid').innerHTML=`<p>Data mode: <b>${mode}</b></p><p>Official universe: <b>${universeCount}</b></p><p>Rows with recent timestamped price: <b>${priced} / ${db.stocks.length}</b></p><p>Quote age policy: <b>45 minutes during approximate weekday PKT trading window; 96 hours outside it. Not real-time certification.</b></p><p>Market freshness: <b>${db.meta.stockDataFresh?'Recent snapshot':'Stale / unavailable'}</b></p><p>Snapshot-only symbols: <b>${extras.length?esc(extras.join(', ')):'None'}</b></p><p>Universe source: <b>${esc(universeMeta.source||'Reference master')}</b></p><p>Universe as of: <b>${esc(universeMeta.asOf||'—')}</b></p><p>Universe status: <b>${universeStatus}</b></p><p>Market source: <b>${esc(db.meta.dataProvider||'Public demo snapshot')}</b></p><p>Market as of: <b>${esc(db.meta.lastSuccessfulRefresh||'—')}</b></p><p>Private file: <b>${esc(privateMeta?.name||'—')}</b></p><p>History sessions stored: <b>${historyInfo.count}</b></p><p>History date range: <b>${historyInfo.first||'—'} → ${historyInfo.last||'—'}</b></p><p>30-session Avg Volume: <b>${ready30}</b></p><p>Lowest/Highest rule: <b>Lifetime values only when independently verified; local-session range is shown separately</b></p>`;

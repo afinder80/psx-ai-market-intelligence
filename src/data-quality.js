@@ -39,6 +39,9 @@ export function cleanQuote(row,asOf,now=Date.now()){
   for(const k of quoteFields)out[k]=numberOrNull(row[k]);
   out.dayHigh=out.dayHigh??out.high;out.dayLow=out.dayLow??out.low;
   out.previousClose=out.previousClose??out.ldcp;
+  for(const k of ['open','high','low','dayHigh','dayLow','previousClose','ldcp'])if(out[k]!=null&&out[k]<=0)out[k]=null;
+  if(out.volume!=null&&out.volume<0)out.volume=null;
+  if(out.dayHigh!=null&&out.dayLow!=null&&out.dayHigh<out.dayLow){out.dayHigh=null;out.dayLow=null;out.high=null;out.low=null;}
   if(!out.historicalSource){out.lowestValue=null;out.highestValue=null;}
   if(!freshness(quoteAsOf,now)||out.price==null||out.price<=0)return blankQuote(out);
   // Phase 1 is data-only. Existing model scores are not validated.

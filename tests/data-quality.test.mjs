@@ -24,3 +24,8 @@ test('missing numbers not zero, real zero volume accepted',()=>{
   const row=historyStatsBySymbol({sessions:[{date:'2026-12-11',stocks:[{symbol:'A',volume:null,low:null,high:10,price:5}]},{date:'2026-12-10',stocks:[{symbol:'A',volume:0,low:3,high:null,price:5}]}]}).get('A');
   assert.equal(row.availableLow,3);assert.equal(row.availableHigh,10);assert.equal(row.avgVolSessions,1);assert.equal(row.avgVol30,0);
 });
+
+test('invalid session range and negative volume are withheld',()=>{
+  const row=cleanQuote({price:5,open:0,dayHigh:3,dayLow:8,volume:-1},'2026-12-11T04:30:00Z',now);
+  assert.equal(row.open,null);assert.equal(row.dayHigh,null);assert.equal(row.dayLow,null);assert.equal(row.volume,null);
+});
