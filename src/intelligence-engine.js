@@ -51,17 +51,28 @@ function sentimentFor(rows,cutoff){
   // Keep one assessment per story or URL (earliest observable version). A syndicated
   // story must share storyId; independence is not inferred from differing domains.
   eligible.sort((a,b)=>a.available-b.available||a.url.localeCompare(b.url)||a.storyId.localeCompare(b.storyId));
-  const ids=new Set(),urls=new Set(),unique=[];
-  for(const e of eligible){if(ids.has(e.storyId)||urls.has(e.url)){ids.add(e.storyId);urls.add(e.url);continue;}ids.add(e.storyId);urls.add(e.url);unique.push(e);}
+  // Connected components across both identifiers avoid double-counting chained copies.
+  const ids=new Map(),urls=new Map(),parent=eligible.map((_,i)=>i);
+  const root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+  const join=(a,b)=>{parent[root(b)]=root(a);};
+  eligible.forEach((e,i)=>{if(ids.has(e.storyId))join(i,ids.get(e.storyId));if(urls.has(e.url))join(i,urls.get(e.url));ids.set(e.storyId,i);urls.set(e.url,i);});
+  const groups=new Map();
+  eligible.forEach((e,i)=>{const k=root(i);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e);});
+  const unique=[...groups.values()].map(group=>{
+    const first=group[0],ties=group.filter(e=>e.available===first.available);
+    const conflict=ties.some(e=>e.tone!==first.tone||e.category!==first.category);
+    return {...first,conflict,copyCount:group.length,rumorMention:group.some(e=>e.category==='rumor'),alternatives:group.slice(1)};
+  });
   let sum=0,total=0;
-  for(const e of unique){if(e.category==='rumor')continue;
+  for(const e of unique){if(e.category==='rumor'||e.conflict)continue;
     const w=(e.category==='official'?1:0.5)*Math.pow(0.5,(cutoff-e.published)/(3*DAY));
     total+=w;sum+=w*e.tone;
   }
-  return {value:total?sum/total:null,evidence:unique,duplicates:eligible.length-unique.length,excluded:rows.length-eligible.length,rumors:unique.filter(e=>e.category==='rumor').length,scored:unique.filter(e=>e.category!=='rumor').length};
+  return {value:total?sum/total:null,evidence:unique,duplicates:eligible.length-unique.length,excluded:rows.length-eligible.length,rumors:unique.filter(e=>e.rumorMention).length,conflicts:unique.filter(e=>e.conflict).length,scored:unique.filter(e=>e.category!=='rumor'&&!e.conflict).length};
 }
 export function analyze(input,{synthetic=false,now=Date.now()}={}){
   assert(input&&typeof input==='object','Invalid package');
+  synthetic=synthetic||input.dataType==='synthetic'||(Array.isArray(input.instruments)&&input.instruments.some(x=>x?.source==='Generated synthetic data'));
   const cutoff=timestamp(input.asOf);assert(cutoff<=now+300000,'Future analysis cutoff');
   assert(Array.isArray(input.instruments)&&input.instruments.length>0&&input.instruments.length<=100,'Use 1–100 instruments');
   assert(Array.isArray(input.evidence)&&input.evidence.length<=2000,'Use 0–2000 evidence items');
@@ -83,7 +94,8 @@ export function analyze(input,{synthetic=false,now=Date.now()}={}){
     if(m.stale)flags.push('Stale daily history at cutoff');
     if(m.volume<=0)flags.push('No volume in last bar');
     if(volumeSpike)flags.push('Unusual volume >= 2x prior 20-day average');
-    if(news.rumors)flags.push('Unverified rumor evidence; excluded from sentiment score');
+    if(news.rumors)flags.push('Unverified rumor evidence; rumor records excluded from sentiment score');
+    if(news.conflicts)flags.push('Conflicting simultaneous duplicate assessments; withheld from sentiment score');
     if(volumeSpike&&priceSpike&&news.scored===0)flags.push('Unexplained price/volume anomaly; cause unknown, not proof of speculation');
     if(peers.length<2)flags.push('Insufficient comparable sector peers');
     if(!news.scored)flags.push('No eligible non-rumor sentiment evidence');
@@ -103,5 +115,5 @@ export function demoPackage(){
   }));
   const asOf=instruments[0].availableAt;
   const evidence=[{symbol:'DEMO-A',storyId:'demo-1',source:'Synthetic bulletin',url:'https://example.invalid/story1',title:'Fictional positive business update',publishedAt:asOf,availableAt:asOf,category:'official',method:'human',tone:0.7,rationale:'Synthetic positive annotation, not actual news'},{symbol:'DEMO-A',storyId:'demo-2',source:'Synthetic rumor',url:'https://example.invalid/story2',title:'Fictional unconfirmed market rumor',publishedAt:asOf,availableAt:asOf,category:'rumor',method:'human',tone:1,rationale:'Excluded from directional score'}];
-  return {asOf,instruments,evidence};
+  return {dataType:'synthetic',asOf,instruments,evidence};
 }
