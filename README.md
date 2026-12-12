@@ -71,3 +71,6 @@ The updater merges records by symbol, preserves existing verified historical ext
 
 ## Phase 1 development branch
 See [audit and rollout gates](docs/phase1-audit.md). The development branch does not publish or run production feed updates. Missing credentials are errors, not successful data refreshes. A licensed source and permitted redistribution are required; no live execution is enabled.
+
+## Phase 2 — Strategy & Backtesting Lab
+Open `research.html` via a local HTTP server on the development branch. Includes a deterministic synthetic demo and private single-instrument historical CSV import, configurable EMA and filtered strategies, chronological holdout, trade journal and risk/cost controls. See [methodology and local setup](docs/phase2-research.md). No market feed, live execution or claimed investment performance.
