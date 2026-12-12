@@ -1,3 +1,4 @@
+import {numberOrNull,dedupe} from './data-quality.js';
 const HISTORY_KEY='psxPrivateHistoryV1';
 const MAX_SESSIONS=60;
 
@@ -18,10 +19,10 @@ export function getHistory(){return safeParse(localStorage.getItem(HISTORY_KEY),
 
 export function saveSnapshotToHistory(snapshot){
   if(!snapshot||!Array.isArray(snapshot.stocks)||!snapshot.stocks.length)return getHistory();
-  const date=isoDate(snapshot.meta?.latestTradingSession||snapshot.meta?.asOf);
+  const date=isoDate(snapshot.meta?.latestTradingSession||snapshot.meta?.asOf||snapshot.meta?.lastSuccessfulRefresh);
   if(!date)return getHistory();
   const history=getHistory();
-  const session={date,asOf:snapshot.meta?.asOf||date,source:snapshot.meta?.source||'Private PSX snapshot',stocks:snapshot.stocks.map(compactStock).filter(s=>s.symbol)};
+  const session={date,asOf:snapshot.meta?.asOf||date,source:snapshot.meta?.source||'Private PSX snapshot',stocks:dedupe(snapshot.stocks).map(compactStock).filter(s=>s.symbol)};
   const sessions=(history.sessions||[]).filter(s=>s.date!==date);
   sessions.push(session);
   sessions.sort((a,b)=>a.date.localeCompare(b.date));
@@ -40,11 +41,11 @@ export function historyStatsBySymbol(history=getHistory()){
       const symbol=String(s.symbol||'').toUpperCase();if(!symbol)continue;
       if(!out.has(symbol))out.set(symbol,{symbol,dates:[],volumes:[],lows:[],highs:[],closes:[]});
       const r=out.get(symbol);r.dates.push(session.date);
-      if(Number.isFinite(Number(s.volume)))r.volumes.push(Number(s.volume));
-      const lo=Number(s.low),hi=Number(s.high),cl=Number(s.price);
-      if(Number.isFinite(lo))r.lows.push(lo);
-      if(Number.isFinite(hi))r.highs.push(hi);
-      if(Number.isFinite(cl))r.closes.push(cl);
+      const vol=numberOrNull(s.volume),lo=numberOrNull(s.low),hi=numberOrNull(s.high),cl=numberOrNull(s.price);
+      if(vol!==null&&vol>=0)r.volumes.push(vol);
+      if(lo!==null&&lo>0)r.lows.push(lo);
+      if(hi!==null&&hi>0)r.highs.push(hi);
+      if(cl!==null&&cl>0)r.closes.push(cl);
     }
   }
   for(const r of out.values()){

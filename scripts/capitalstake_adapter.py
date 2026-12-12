@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 BASE = "https://csapis.com/3.0"
 
@@ -36,8 +36,19 @@ def _pct(value):
     if value is None:
         return None
     n = float(value)
-    # API examples express 0.0038 for +0.38%; dashboard uses percentage points.
-    return n * 100.0 if abs(n) <= 2 else n
+    # Provider adapter assumes change_percent is a fraction, not percentage points.
+    # Validate this contract with a licensed sample before production rollout.
+    return n * 100.0
+
+
+def _timestamp(raw):
+    if not raw or len(str(raw).strip()) <= 10:
+        raise ValueError("Capital Stake quote/index requires a time-of-day timestamp")
+    dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    # Provider's documented delivery timezone is PKT.
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=5)))
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
 def _index_code(code: str) -> str:
@@ -64,9 +75,10 @@ def build_feed(token: str) -> dict:
         if not symbol:
             continue
         m = meta_by_symbol.get(symbol, {})
-        if q.get("date"):
-            timestamps.append(str(q["date"]))
+        quote_as_of = _timestamp(q.get("date"))
+        timestamps.append(quote_as_of)
         normalized_stocks.append({
+            "asOf": quote_as_of,
             "symbol": symbol,
             "company": m.get("name") or symbol,
             "sector": m.get("sector") or "Unclassified",
@@ -87,6 +99,7 @@ def build_feed(token: str) -> dict:
         })
 
     market = {}
+    index_times = []
     index_map = {
         "KSE100": ("kse100", "kse100Change"),
         "KSE100PR": ("kse100", "kse100Change"),
@@ -98,20 +111,24 @@ def build_feed(token: str) -> dict:
         if not isinstance(row, dict):
             continue
         code = _index_code(row.get("code") or row.get("name"))
-        if row.get("date"):
-            timestamps.append(str(row["date"]))
         target = index_map.get(code)
         if not target:
             continue
+        index_time = _timestamp(row.get("date"))
+        timestamps.append(index_time)
+        index_times.append(index_time)
         value_key, change_key = target
         market[value_key] = row.get("close")
         market[change_key] = _pct(row.get("change_percent"))
 
     # Capital Stake timestamps are PKT per docs for market delivery. Preserve the
     # latest provider timestamp as a readable value; updater validates presence.
-    as_of = max(timestamps) if timestamps else datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if not normalized_stocks or not timestamps:
+        raise ValueError("Capital Stake returned no timestamped stock quotes")
+    as_of = max(timestamps)
     return {
         "asOf": as_of,
+        "indexAsOf": min(index_times) if index_times else None,
         "provider": "Capital Stake — authorized PSX data vendor",
         "market": market,
         "stocks": normalized_stocks,

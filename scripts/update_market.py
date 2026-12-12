@@ -11,6 +11,8 @@ The updater is read-only with respect to the market. It never places orders.
 from __future__ import annotations
 
 import json
+import math
+import tempfile
 import os
 import sys
 import urllib.request
@@ -40,6 +42,8 @@ def number(value, *, positive=False):
         n = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"invalid numeric value: {value!r}") from exc
+    if not math.isfinite(n):
+        raise ValueError("non-finite market value")
     if positive and n <= 0:
         raise ValueError(f"expected positive value, got {n}")
     return n
@@ -69,29 +73,61 @@ def provider_feed() -> dict | None:
     provider = os.getenv("PSX_PROVIDER", "").strip().lower()
     if provider == "capitalstake":
         token = os.getenv("CAPITALSTAKE_API_TOKEN", "").strip()
-        if not token:
-            print("CAPITALSTAKE_API_TOKEN is not configured; leaving snapshot unchanged.")
-            return None
-        from capitalstake_adapter import build_feed
-        return build_feed(token)
+        if token:
+            from capitalstake_adapter import build_feed
+            return build_feed(token)
+        # Explicitly configured generic feed is a supported fallback.
+        if not os.getenv("PSX_FEED_URL", "").strip():
+            raise RuntimeError("CAPITALSTAKE_API_TOKEN or PSX_FEED_URL must be configured")
 
     url = os.getenv("PSX_FEED_URL", "").strip()
     token = os.getenv("PSX_FEED_TOKEN", "").strip() or None
     if not url:
-        print("No authorized feed is configured; leaving the published snapshot unchanged.")
-        return None
+        raise RuntimeError("No authorized feed is configured")
     return fetch_feed(url, token)
 
 
 def parse_as_of(value) -> str:
-    if not value:
-        return datetime.now(timezone.utc).isoformat(timespec="seconds")
-    text = str(value).strip().replace("Z", "+00:00")
+    if not value or not isinstance(value, str) or len(value.strip()) <= 10:
+        raise ValueError("provider asOf timestamp with timezone is required")
     try:
-        datetime.fromisoformat(text)
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None or dt.utcoffset() is None:
+            raise ValueError("timezone required")
     except ValueError as exc:
-        raise ValueError(f"invalid asOf timestamp: {value!r}") from exc
-    return str(value).strip()
+        raise ValueError("invalid provider asOf timestamp") from exc
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def epoch(value):
+    return datetime.fromisoformat(parse_as_of(value)).timestamp()
+
+
+def validate_age(value, now=None):
+    now = datetime.now(timezone.utc).timestamp() if now is None else now
+    age = now - epoch(value)
+    if age < -300 or age > 96 * 3600:
+        raise ValueError("provider timestamp outside accepted ingestion window")
+    return parse_as_of(value)
+
+
+SESSION_FIELDS = {"price", "change", "volume", "open", "dayHigh", "dayLow",
+                  "previousClose", "high", "low", "ldcp"}
+SCORE_FIELDS = {"tactical", "entryQuality", "medium", "long", "conviction", "confidence"}
+
+
+def canonical_rows(rows):
+    result = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("stock row must be an object")
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol:
+            raise ValueError("stock symbol required")
+        if symbol in result:
+            raise ValueError(f"duplicate symbol: {symbol}")
+        result[symbol] = dict(row, symbol=symbol)
+    return result
 
 
 def new_stock(symbol: str, incoming: dict) -> dict:
@@ -128,16 +164,32 @@ def merge(existing: dict, feed: dict) -> tuple[dict, int, int]:
     if not isinstance(feed_stocks, list):
         raise ValueError("feed stocks must be an array")
 
-    by_symbol = {str(s.get("symbol", "")).strip().upper(): s for s in existing["stocks"]}
+    as_of = validate_age(feed.get("asOf") or feed.get("as_of"))
+    old_as_of = existing.get("meta", {}).get("lastSuccessfulRefresh")
+    if old_as_of and epoch(as_of) < epoch(old_as_of):
+        raise ValueError("feed snapshot is older than stored snapshot")
+    by_symbol = canonical_rows(existing["stocks"])
+    existing["stocks"] = list(by_symbol.values())
+    incoming_rows = canonical_rows(feed_stocks)
+    if not incoming_rows:
+        raise ValueError("feed contains no stock rows")
     updated = 0
     added = 0
 
-    for incoming in feed_stocks:
-        if not isinstance(incoming, dict):
-            continue
-        symbol = str(incoming.get("symbol", "")).strip().upper()
-        if not symbol:
-            continue
+    for symbol, incoming in incoming_rows.items():
+        if incoming.get("price") is None:
+            raise ValueError(f"{symbol}: missing price")
+        row_as_of = validate_age(incoming.get("asOf") or as_of)
+        if epoch(row_as_of) > epoch(as_of) + 300:
+            raise ValueError(f"{symbol}: timestamp after feed asOf")
+        prior = by_symbol.get(symbol, {})
+        prior_as_of = prior.get("quoteAsOf") or prior.get("verifiedAt") or old_as_of
+        if prior_as_of and epoch(row_as_of) < epoch(prior_as_of):
+            raise ValueError(f"{symbol}: quote older than stored quote")
+        incoming = dict(incoming)
+        for canonical, alias in (("dayHigh", "high"), ("dayLow", "low"), ("previousClose", "ldcp")):
+            if incoming.get(canonical) is None and incoming.get(alias) is not None:
+                incoming[canonical] = incoming[alias]
 
         if symbol not in by_symbol:
             target = new_stock(symbol, incoming)
@@ -148,6 +200,11 @@ def merge(existing: dict, feed: dict) -> tuple[dict, int, int]:
             target = by_symbol[symbol]
 
         before = json.dumps(target, sort_keys=True)
+        # Never retain old session OHLC/volume or model scores in a new quote.
+        for field in SESSION_FIELDS | SCORE_FIELDS:
+            target.pop(field, None)
+        target.update({"quoteAsOf": row_as_of, "state": "UNSCORED", "risk": "DATA ONLY",
+                       "paperSignal": False, "liveEligible": False})
 
         for field in TEXT_STOCK_FIELDS:
             raw = incoming.get(field)
@@ -159,7 +216,18 @@ def merge(existing: dict, feed: dict) -> tuple[dict, int, int]:
         for field in NUMERIC_STOCK_FIELDS:
             if field not in incoming or incoming[field] is None:
                 continue
-            target[field] = normalize_number(number(incoming[field], positive=(field == "price")))
+            if field in {"lowestValue", "highestValue"} and not incoming.get("historicalSource"):
+                continue  # lifetime extrema require explicit provenance
+            n = number(incoming[field], positive=(field == "price"))
+            if field == "volume" and n < 0:
+                raise ValueError(f"{symbol}: negative volume")
+            target[field] = normalize_number(n)
+        if incoming.get("historicalSource") and all(incoming.get(k) is not None for k in ("lowestValue", "highestValue")):
+            target["historicalSource"] = str(incoming["historicalSource"])
+        elif incoming.get("historicalSource") and any(incoming.get(k) is not None for k in ("lowestValue", "highestValue")):
+            raise ValueError(f"{symbol}: lifetime extrema must be supplied as a sourced pair")
+        if target.get("dayLow") is not None and target.get("dayHigh") is not None and target["dayLow"] > target["dayHigh"]:
+            raise ValueError(f"{symbol}: dayLow exceeds dayHigh")
 
         lo, hi, px = target.get("lowestValue"), target.get("highestValue"), target.get("price")
         if lo is not None and hi is not None and float(lo) > float(hi):
@@ -170,25 +238,36 @@ def merge(existing: dict, feed: dict) -> tuple[dict, int, int]:
         if json.dumps(target, sort_keys=True) != before:
             updated += 1
 
+    # An omitted stock is reference-only, not a fresh quote.
+    for symbol, target in by_symbol.items():
+        if symbol not in incoming_rows:
+            for field in SESSION_FIELDS | SCORE_FIELDS:
+                target.pop(field, None)
+            target.update({"quoteAsOf": None, "state": "NO CURRENT QUOTE",
+                           "risk": "DO NOT USE", "paperSignal": False, "liveEligible": False})
     existing["stocks"].sort(key=lambda s: str(s.get("symbol", "")))
 
     incoming_market = feed.get("market") or {}
     if not isinstance(incoming_market, dict):
         raise ValueError("feed market must be an object")
-    existing.setdefault("market", {})
+    existing["market"] = {}
+    index_as_of = validate_age(feed.get("indexAsOf") or as_of) if any(incoming_market.get(k) is not None for k in ALLOWED_MARKET_FIELDS) else None
+    if index_as_of and epoch(index_as_of) > epoch(as_of) + 300:
+        raise ValueError("index timestamp after feed asOf")
     for field in ALLOWED_MARKET_FIELDS:
         if field in incoming_market and incoming_market[field] is not None:
             existing["market"][field] = normalize_number(number(incoming_market[field]))
 
-    as_of = parse_as_of(feed.get("asOf") or feed.get("as_of"))
     provider = str(feed.get("provider") or "Authorized PSX market-data feed")
     meta = existing.setdefault("meta", {})
     meta.update({
         "dataset": f"Authorized market snapshot — {as_of}",
-        "live": True,
+        "live": False,  # licensed snapshot is not proof of streaming real-time data
         "authorizedFeedConnected": True,
         "stockDataFresh": True,
-        "indexDataFresh": bool(incoming_market),
+        "indexDataFresh": index_as_of is not None,
+        "indexAsOf": index_as_of,
+        "quoteCount": len(incoming_rows),
         "dataProvider": provider,
         "lastSuccessfulRefresh": as_of,
         "lastIngestedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -201,14 +280,21 @@ def merge(existing: dict, feed: dict) -> tuple[dict, int, int]:
 def main() -> int:
     feed = provider_feed()
     if feed is None:
-        return 0
+        raise RuntimeError("authorized feed unavailable")
 
     with MARKET_FILE.open("r", encoding="utf-8") as fh:
         existing = json.load(fh)
     merged, count, added = merge(existing, feed)
-    with MARKET_FILE.open("w", encoding="utf-8") as fh:
-        json.dump(merged, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
+    # Atomic replacement preserves last known-good snapshot on failure.
+    fd, tmp = tempfile.mkstemp(dir=MARKET_FILE.parent, prefix=".market-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(merged, fh, indent=2, ensure_ascii=False, allow_nan=False)
+            fh.write("\n")
+        os.replace(tmp, MARKET_FILE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     print(
         f"Authorized feed merged successfully; {count} records changed, "
         f"{added} new symbols added, {len(merged['stocks'])} total symbols."

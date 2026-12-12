@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,8 +31,7 @@ jobs:
 
       - name: Update market snapshot
         env:
-          # Preferred production provider. Until the token is configured, the
-          # updater exits safely without changing the public market snapshot.
+          # Missing credentials fail this job; the last good snapshot remains unchanged.
           PSX_PROVIDER: capitalstake
           CAPITALSTAKE_API_TOKEN: ${{ secrets.CAPITALSTAKE_API_TOKEN }}
           # Generic authorized-feed fallback retained for future provider changes.

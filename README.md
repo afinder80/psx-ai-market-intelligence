@@ -67,3 +67,7 @@ The updater accepts JSON shaped like:
 ```
 
 The updater merges records by symbol, preserves existing verified historical extrema when the feed omits them, validates numeric values, records source timestamps, and marks the dataset as feed-backed only after a successful authorized ingest.
+
+
+## Phase 1 development branch
+See [audit and rollout gates](docs/phase1-audit.md). The development branch does not publish or run production feed updates. Missing credentials are errors, not successful data refreshes. A licensed source and permitted redistribution are required; no live execution is enabled.

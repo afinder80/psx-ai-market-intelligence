@@ -137,7 +137,7 @@ def main() -> int:
                 f"Keeping the last known-good universe file unchanged. Details: {exc}",
                 file=sys.stderr,
             )
-            return 0
+            return 1
         raise
 
     rows, metadata = parse_source(data, content_type)
