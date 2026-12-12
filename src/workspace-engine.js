@@ -5,15 +5,15 @@ export const modules=[['index.html','Market scanner','Published PSX reference an
 const alert=(id,status,detail,scope)=>({id,status,detail,scope});
 export function marketHealth(snapshot,universe,now=Date.now()){
  const m=snapshot?.meta||{},raw=Array.isArray(snapshot?.stocks)?snapshot.stocks:[],u=Array.isArray(universe?.stocks)?universe.stocks:[];
- const quotes=dedupe(raw).filter(r=>m.stockDataFresh!==false&&cleanQuote(r,m.lastSuccessfulRefresh,now).price!==null).length;
- const refs=dedupe(u).length,feed=m.authorizedFeedConnected===true;
+ const recent=dedupe(raw).filter(r=>m.stockDataFresh!==false&&cleanQuote(r,m.lastSuccessfulRefresh,now).price!==null);
+ const quotes=recent.length,reference=dedupe(u),refs=reference.length,covered=new Set(recent.map(r=>r.symbol)),matched=reference.filter(r=>covered.has(r.symbol)).length,feed=m.authorizedFeedConnected===true;
  const snapshotRecent=freshness(m.lastSuccessfulRefresh,now);
  const alerts=[
   alert('MARKET-FEED',feed?'PASS':'UNAVAILABLE',feed?'Snapshot metadata says authorized feed connected; current connection not independently verified':'Authorized feed not configured or not evidenced','Published PSX'),
   alert('MARKET-FRESHNESS',snapshotRecent&&quotes>0?'PASS':'BREACH',quotes+' recent priced symbols under Phase 1 age policy','Published PSX'),
-  alert('MARKET-COVERAGE',refs>0&&quotes>=refs?'PASS':'UNAVAILABLE',quotes+' recent quotes / '+refs+' reference symbols (counts only, not identity coverage)','Published PSX')
+  alert('MARKET-COVERAGE',refs>0&&matched===refs?'PASS':'UNAVAILABLE',matched+' matched recent quotes / '+refs+' reference symbols; '+quotes+' total recent quotes','Published PSX')
  ];
- return {refs,quotes,snapshotRows:dedupe(raw).length,asOf:m.lastSuccessfulRefresh??null,provider:m.dataProvider||m.source||'Unknown',feed,alerts};
+ return {refs,quotes,matched,snapshotRows:dedupe(raw).length,asOf:m.lastSuccessfulRefresh??null,provider:m.dataProvider||m.source||'Unknown',feed,alerts};
 }
 export function executive({snapshot=null,universe=null,portfolio=null,replay=null,settings={},now=Date.now()}={}){
  const s=validateSettings(settings),market=marketHealth(snapshot,universe,now),alerts=[...market.alerts];

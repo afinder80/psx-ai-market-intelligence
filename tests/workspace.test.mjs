@@ -23,3 +23,5 @@ test('executive integrates portfolio and reconciled replay without mixing balanc
  const bad=executive({replay:{input,options,state:{...state,cash:state.cash+1}},now});assert.equal(bad.model,null);assert.ok(bad.alerts.some(a=>a.id==='REPLAY-INTEGRITY'&&a.status==='BREACH'));
 });
 test('missing data not a passing result, navigation targets exist',()=>{const r=executive({now});assert.equal(r.risk,null);assert.equal(r.model,null);assert.ok(r.counts.unavailable>0);assert.equal(r.market.quotes,0);for(const [p] of modules){assert.ok(fs.existsSync(p));assert.ok(fs.readFileSync(p,'utf8').includes('workspace.html'));}});
+
+test('coverage matches symbol identity rather than counts',()=>{const snapshot={meta:{lastSuccessfulRefresh:'2026-12-11T20:00:00Z'},stocks:[{symbol:'A',price:1},{symbol:'X',price:2}]},universe={stocks:[{symbol:'A'},{symbol:'B'}]};const r=marketHealth(snapshot,universe,now);assert.equal(r.quotes,2);assert.equal(r.matched,1);assert.equal(r.alerts.find(a=>a.id==='MARKET-COVERAGE').status,'UNAVAILABLE');});

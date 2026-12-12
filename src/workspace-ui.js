@@ -14,7 +14,7 @@ function render(){
  result=executive({snapshot,universe,portfolio,replay,settings});
  const r=result,m=r.market,metrics=a=>a.map(([k,v])=>'<div class="metric"><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join('');
  $('checked').textContent='Checked '+r.checkedAt+' · '+r.status+(marketError?' · '+marketError:'')+(configError?' · '+configError:'');
- $('health').innerHTML=metrics([['Reference symbols',fmt(m.refs)],['Recent published quotes',fmt(m.quotes)],['Published quote rows',fmt(m.snapshotRows)],['Execution','DISABLED']]);
+ $('health').innerHTML=metrics([['Reference symbols',fmt(m.refs)],['Recent published quotes',fmt(m.quotes)],['Reference coverage',m.refs?fmt(100*m.matched/m.refs)+'%':'—'],['Published quote rows',fmt(m.snapshotRows)],['Execution','DISABLED']]);
  $('marketSource').textContent='Published source: '+m.provider+' | last successful refresh '+(m.asOf||'unknown')+' | private Market Scanner imports are not automatically shared.';
  $('diagnostics').innerHTML=metrics([['Portfolio NAV',r.risk?r.risk.currency+' '+fmt(r.risk.nav):'Not loaded'],['Portfolio data',r.risk?.operational.mode||'Not loaded'],['VaR 95%',r.risk?.metrics.var95!=null?r.risk.currency+' '+fmt(r.risk.metrics.var95):'—'],['ES 95%',r.risk?.metrics.es95!=null?r.risk.currency+' '+fmt(r.risk.metrics.es95):'—'],['Replay sessions',r.model?fmt(r.model.observations):'Not loaded'],['Replay data',r.model?.mode||'Not loaded'],['Breaches',r.counts.breaches],['Unavailable',r.counts.unavailable]]);
  $('alerts').innerHTML=r.alerts.filter(a=>$('showPass').checked||a.status!=='PASS').map(a=>'<tr><td>'+esc(a.id)+'</td><td>'+esc(a.scope)+'</td><td class="'+a.status.toLowerCase()+'">'+esc(a.status)+'</td><td>'+esc(a.detail)+'</td></tr>').join('');
@@ -33,3 +33,6 @@ $('settings').onsubmit=e=>{e.preventDefault();try{const get=(keys)=>Object.fromE
 $('resetSettings').onclick=()=>{form(validateSettings());$('configStatus').textContent='Form reset; save to apply.';};
 $('report').onclick=()=>{if(!result)return;const blob=new Blob([JSON.stringify({...result,marketCheckError:marketError,configurationWarning:configError},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='samawat-executive-research-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 try{settings=readSettings(localStorage);}catch(e){configError='Shared settings unreadable; using unsaved defaults';$('configStatus').textContent=configError+': '+e.message;}form(settings);render();refresh();
+// Only local published-file checks, not a market feed or background monitoring.
+const healthTimer=setInterval(()=>{if(!document.hidden)refresh();},60000);
+window.addEventListener('pagehide',()=>clearInterval(healthTimer));
